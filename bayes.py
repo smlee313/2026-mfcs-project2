@@ -2,50 +2,77 @@ import os
 import sys
 import argparse
 import logging
+import numpy as np
+
+def _fit_numeric(instances, labels, var_smoothing=1e-9, threshold=0.5):
+    X = np.asarray(instances, dtype=float)
+    y = np.asarray(labels)
+    if X.ndim != 2 or len(X) != len(y) or set(np.unique(y)) != {0, 1}:
+        raise ValueError('Expected a feature matrix and both classes 0 and 1.')
+    if var_smoothing < 0 or not 0 < threshold < 1:
+        raise ValueError('Invalid smoothing or threshold.')
+    epsilon = max(1e-12, var_smoothing * float(np.max(np.var(X, axis=0))))
+    priors, means, variances = [], [], []
+    for c in (0, 1):
+        group = X[y == c]
+        priors.append(len(group) / len(X))
+        means.append(np.mean(group, axis=0))
+        variances.append(np.var(group, axis=0) + epsilon)
+    return {'prior': np.array(priors), 'mean': np.array(means),
+            'variance': np.array(variances), 'epsilon': epsilon, 'threshold': threshold}
+
+def log_joint(instances, parameters):
+    X = np.atleast_2d(np.asarray(instances, dtype=float))
+    mean, var = parameters['mean'], parameters['variance']
+    if X.shape[1] != mean.shape[1]:
+        raise ValueError('Unexpected number of features.')
+    log_density = -0.5 * (np.log(2 * np.pi * var) + (X[:, None, :] - mean)**2 / var)
+    return np.log(parameters['prior']) + log_density.sum(axis=2)
+
+def predict_proba(instances, parameters):
+    scores = log_joint(instances, parameters)
+    weights = np.exp(scores - scores.max(axis=1, keepdims=True))
+    return weights / weights.sum(axis=1, keepdims=True)
+
+def _predict_numeric(instance, parameters):
+    return int(predict_proba(instance, parameters)[0, 1] >= parameters['threshold'])
+
+def _metrics(predictions, answers):
+    p, y = np.asarray(predictions), np.asarray(answers)
+    if p.shape != y.shape or p.size == 0:
+        raise ValueError('Predictions and answers must have matching nonempty shapes.')
+    tp = int(np.sum((p == 1) & (y == 1)))
+    tn = int(np.sum((p == 0) & (y == 0)))
+    fp = int(np.sum((p == 1) & (y == 0)))
+    fn = int(np.sum((p == 0) & (y == 1)))
+    precision = tp / (tp + fp) if tp + fp else 0.0
+    recall = tp / (tp + fn) if tp + fn else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+    return {'accuracy': (tp + tn) / len(y), 'precision': precision, 'recall': recall,
+            'f1': f1, 'tn': tn, 'fp': fp, 'fn': fn, 'tp': tp}
+
+FEATURES = ['power', 'avg_temp', 'max_temp', 'avg_humidity', 'temp_range']
+VAR_SMOOTHING = 1e-09
+THRESHOLD = 0.6
+
+def _extract(instance):
+    values = dict(zip(['avg_temp','max_temp','min_temp','avg_humidity','max_humidity','min_humidity','power'], map(float, instance[1:8])))
+    values['temp_range'] = values['max_temp'] - values['min_temp']
+    values['humidity_range'] = values['max_humidity'] - values['min_humidity']
+    return [values[name] for name in FEATURES]
 
 def training(instances, labels):
-    pass
+    return _fit_numeric([_extract(row) for row in instances], labels, VAR_SMOOTHING, THRESHOLD)
 
 def predict(instance, parameters):
-    pass
+    return _predict_numeric(_extract(instance), parameters)
 
 def report(predictions, answers):
-    if len(predictions) != len(answers):
-        logging.error("The lengths of two arguments should be same")
-        sys.exit(1)
-
-    # accuracy
-    correct = 0
-    for idx in range(len(predictions)):
-        if predictions[idx] == answers[idx]:
-            correct += 1
-    accuracy = round(correct / len(answers), 2) * 100
-
-    # precision
-    tp = 0
-    fp = 0
-    for idx in range(len(predictions)):
-        if predictions[idx] == 1:
-            if answers[idx] == 1:
-                tp += 1
-            else:
-                fp += 1
-    precision = round(tp / (tp + fp), 2) * 100
-
-    # recall
-    tp = 0
-    fn = 0
-    for idx in range(len(answers)):
-        if answers[idx] == 1:
-            if predictions[idx] == 1:
-                tp += 1
-            else:
-                fn += 1
-    recall = round(tp / (tp + fn), 2) * 100
-
-    logging.info("accuracy: {}%".format(accuracy))
-    logging.info("precision: {}%".format(precision))
-    logging.info("recall: {}%".format(recall))
+    metrics = _metrics(predictions, answers)
+    for key in ['accuracy','precision','recall','f1']:
+        logging.info('%s: %.2f%%', key, 100 * metrics[key])
+    logging.info('TN=%d FP=%d FN=%d TP=%d', metrics['tn'], metrics['fp'], metrics['fn'], metrics['tp'])
+    return metrics
 
 def load_raw_data(fname):
     instances = []
@@ -85,7 +112,6 @@ def run(train_file, test_file):
 
         predictions.append(result)
     
-    # report
     report(predictions, labels)
 
 def command_line_args():
