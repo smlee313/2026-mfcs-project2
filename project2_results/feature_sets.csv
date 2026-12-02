@@ -1,0 +1,10 @@
+Model,Features,Rationale
+F1,power,Power-only baseline: smart meter without weather data
+F2,"power, avg_temp",Average temperature: heating and cooling demand
+F3,"power, avg_humidity",Average humidity: dehumidification demand
+F4,"power, temp_range",Daily temperature range: day/night thermal load differences
+F5,"power, humidity_range",Daily humidity range: variation in humidity conditions
+F6,"power, avg_temp, avg_humidity",Mean weather: combined thermal and humidity conditions
+F7,"power, temp_range, humidity_range",Weather variability: combined daily ranges
+F8,"power, avg_temp, max_temp, min_temp, avg_humidity, max_humidity, min_humidity",All seven raw numeric features: information versus redundancy
+F9,"power, avg_temp, avg_humidity, temp_range, humidity_range",Mean plus range: complementary weather information
