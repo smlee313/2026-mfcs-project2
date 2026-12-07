@@ -1,6 +1,6 @@
-# Project 2-1: Weather-Aware Energy Outlier Detection
+# Project 2: Weather-Aware Energy Outlier Detection
 
-**EL2001 — Mathematical Foundation of Computer Science**
+**EL2001 - Mathematical Foundation of Computer Science**
 
 ## Overview
 
